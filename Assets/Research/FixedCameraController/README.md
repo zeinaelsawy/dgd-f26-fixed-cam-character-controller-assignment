@@ -8,6 +8,9 @@ Input System package and 3D physics. Everything lives in this folder.
 | `MiaController.cs` | Walk, jump, dash, grab, and the camera switch. Goes on Mia. |
 | `Grabbable.cs` | A label for objects Mia may push and pull. Goes on each desk. |
 | `CameraZone.cs` | A trigger box that cuts to its camera when Mia enters. |
+| `DeskSpot.cs` | A trigger box that knows whether a desk is standing on it. |
+| `DeskGoal.cs` | Shows the collectible when all three spots have a desk. |
+| `Collectible.cs` | Restarts the scene when Mia touches it. |
 | `MiaNoFriction.physicMaterial` | Zero-friction material for Mia and for grabbable objects. |
 | `GreyboxTest.unity` | The test scene (cubes and a capsule only). |
 
@@ -22,6 +25,7 @@ Each stage was tested by hand in the Unity Editor in `GreyboxTest`. There are no
 | 3. Dash | A short fast burst in the current move direction, with a duration timer and a cooldown timer. | Works |
 | 4. Push and pull | Hold the grab button next to an object with `Grabbable` and it moves with Mia. | Works after one fix (see below) |
 | 5. Camera zones | Entering a zone cuts to that zone's camera. Mia keeps steering by the previous camera until the move keys are released. | Works |
+| 6. Desk goal | Three desks on three spots make a collectible appear. Collecting it restarts the scene. | TODO: not tested yet |
 
 Things I found along the way:
 
