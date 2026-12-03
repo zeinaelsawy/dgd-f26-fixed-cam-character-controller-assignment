@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 
 // Moves Mia (a capsule with a Rigidbody) relative to a fixed camera.
 // Stage 1: walking. Stage 2: jumping (short on tap, long on hold). Stage 3: dashing.
+// Stage 4: grabbing objects that have the Grabbable script, to push and pull them.
 public class MiaController : MonoBehaviour
 {
     // The move input (WASD / arrows / left stick). Bind it in the Inspector, like in Robot Repair.
@@ -13,6 +14,9 @@ public class MiaController : MonoBehaviour
 
     // The dash button (for example Left Shift). Bind it in the Inspector.
     public InputAction DashAction;
+
+    // The grab button (for example E). Hold it next to a Grabbable object. Bind it in the Inspector.
+    public InputAction GrabAction;
 
     // The fixed camera that "up" is measured from. Drag the camera here in the Inspector.
     public Transform cameraTransform;
@@ -65,12 +69,22 @@ public class MiaController : MonoBehaviour
     // The direction of the current dash. It is locked in when the dash starts.
     Vector3 dashDirection;
 
+    // The Grabbable object Mia is standing next to right now. null means "none".
+    Grabbable nearbyGrabbable;
+
+    // The Rigidbody of that same object, so we can move it.
+    Rigidbody nearbyBody;
+
+    // True while Mia is holding on to the nearby object.
+    bool isGrabbing;
+
     void Start()
     {
         // Actions do nothing until they are enabled.
         MoveAction.Enable();
         JumpAction.Enable();
         DashAction.Enable();
+        GrabAction.Enable();
 
         // Find the Rigidbody on this same GameObject and remember it.
         rb = GetComponent<Rigidbody>();
@@ -81,9 +95,14 @@ public class MiaController : MonoBehaviour
         // Read the input every frame so we never miss a key press.
         move = MoveAction.ReadValue<Vector2>();
 
+        // NEW: IsPressed is true on every frame while the button is held down.
+        // Mia is grabbing if the button is held, there is a grabbable object next to her,
+        // she is on the ground, and she is not in the middle of a dash.
+        isGrabbing = GrabAction.IsPressed() && nearbyGrabbable != null && isGrounded && dashTimer <= 0;
+
         // NEW: WasPressedThisFrame is true only on the single frame the button goes down.
-        // We only allow a jump to start while Mia is on the ground.
-        if (JumpAction.WasPressedThisFrame() && isGrounded)
+        // We only allow a jump to start while Mia is on the ground and not holding an object.
+        if (JumpAction.WasPressedThisFrame() && isGrounded && !isGrabbing)
         {
             // Leave a note for FixedUpdate, because only FixedUpdate should touch the Rigidbody.
             jumpRequested = true;
@@ -109,8 +128,8 @@ public class MiaController : MonoBehaviour
         }
 
         // Start a dash only if: the button was just pressed, the cooldown has finished,
-        // and a move key is held (a dash needs a direction to go in).
-        if (DashAction.WasPressedThisFrame() && dashCooldownTimer <= 0 && move != Vector2.zero)
+        // a move key is held (a dash needs a direction), and Mia is not holding an object.
+        if (DashAction.WasPressedThisFrame() && dashCooldownTimer <= 0 && move != Vector2.zero && !isGrabbing)
         {
             // Leave a note for FixedUpdate to lock in the dash direction.
             dashRequested = true;
@@ -150,6 +169,23 @@ public class MiaController : MonoBehaviour
 
         // Direction times speed gives the velocity we want along the ground.
         Vector3 velocity = moveDirection * walkSpeed;
+
+        // While Mia is holding an object...
+        if (isGrabbing)
+        {
+            // ...she moves at that object's slower speed instead of her walk speed.
+            velocity = moveDirection * nearbyGrabbable.moveSpeed;
+
+            // NEW: push and pull. We give the object the same ground velocity as Mia, so it
+            // moves exactly with her: towards it is a push, away from it is a pull.
+            Vector3 objectVelocity = velocity;
+
+            // Keep the object's own up/down speed so gravity still works on it.
+            objectVelocity.y = nearbyBody.linearVelocity.y;
+
+            // Move the object.
+            nearbyBody.linearVelocity = objectVelocity;
+        }
 
         // If Update asked for a dash...
         if (dashRequested)
@@ -203,5 +239,35 @@ public class MiaController : MonoBehaviour
         // NEW: we set the Rigidbody's velocity instead of using MovePosition like the course did.
         // MovePosition would overwrite Mia's height every step and fight against gravity.
         rb.linearVelocity = velocity;
+    }
+
+    // Unity calls this when Mia enters a trigger collider (the 3D version of OnTriggerEnter2D).
+    void OnTriggerEnter(Collider other)
+    {
+        // Ask the thing we touched whether it has the Grabbable script, like the course
+        // asked "is this the player?" with GetComponent.
+        Grabbable grabbable = other.GetComponent<Grabbable>();
+
+        // If it does, remember it and its Rigidbody.
+        if (grabbable != null)
+        {
+            nearbyGrabbable = grabbable;
+            nearbyBody = other.GetComponent<Rigidbody>();
+        }
+    }
+
+    // NEW: OnTriggerExit is the opposite of OnTriggerEnter. Unity calls it when Mia leaves a trigger.
+    void OnTriggerExit(Collider other)
+    {
+        // Ask the thing we left whether it has the Grabbable script.
+        Grabbable grabbable = other.GetComponent<Grabbable>();
+
+        // If it does, and it is the object we remembered, forget it.
+        // This also makes Mia let go, because isGrabbing needs a nearby object.
+        if (grabbable != null && grabbable == nearbyGrabbable)
+        {
+            nearbyGrabbable = null;
+            nearbyBody = null;
+        }
     }
 }
