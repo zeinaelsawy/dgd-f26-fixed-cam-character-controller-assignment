@@ -2,7 +2,8 @@ using UnityEngine;
 
 // Put this on any object Mia is allowed to grab and push/pull (for example a desk).
 // It works like a label: MiaController looks for this script to know "this one can be grabbed".
-// The object also needs a Rigidbody, a normal collider, and a second collider set to "Is Trigger".
+// The object also needs a Rigidbody with "Is Kinematic" ticked, a normal collider with a
+// zero-friction Physics Material, and a second collider set to "Is Trigger".
 public class Grabbable : MonoBehaviour
 {
     // How fast Mia moves while she is holding this object, in metres per second.

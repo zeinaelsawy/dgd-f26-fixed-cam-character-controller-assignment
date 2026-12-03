@@ -176,6 +176,10 @@ public class MiaController : MonoBehaviour
             // ...she moves at that object's slower speed instead of her walk speed.
             velocity = moveDirection * nearbyGrabbable.moveSpeed;
 
+            // NEW: isKinematic. A kinematic Rigidbody is "locked": physics cannot move it.
+            // Desks start locked, so here we unlock the one Mia is holding.
+            nearbyBody.isKinematic = false;
+
             // NEW: push and pull. We give the object the same ground velocity as Mia, so it
             // moves exactly with her: towards it is a push, away from it is a pull.
             Vector3 objectVelocity = velocity;
@@ -185,6 +189,12 @@ public class MiaController : MonoBehaviour
 
             // Move the object.
             nearbyBody.linearVelocity = objectVelocity;
+        }
+        // Otherwise, if Mia is next to an object but NOT holding it...
+        else if (nearbyBody != null)
+        {
+            // ...lock it again, so it stops dead and cannot be shoved by walking into it.
+            nearbyBody.isKinematic = true;
         }
 
         // If Update asked for a dash...
@@ -266,6 +276,9 @@ public class MiaController : MonoBehaviour
         // This also makes Mia let go, because isGrabbing needs a nearby object.
         if (grabbable != null && grabbable == nearbyGrabbable)
         {
+            // Lock the object before we forget it, in case Mia was still holding it.
+            nearbyBody.isKinematic = true;
+
             nearbyGrabbable = null;
             nearbyBody = null;
         }
