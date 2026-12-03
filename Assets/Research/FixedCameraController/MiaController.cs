@@ -4,6 +4,7 @@ using UnityEngine.InputSystem;
 // Moves Mia (a capsule with a Rigidbody) relative to a fixed camera.
 // Stage 1: walking. Stage 2: jumping (short on tap, long on hold). Stage 3: dashing.
 // Stage 4: grabbing objects that have the Grabbable script, to push and pull them.
+// Stage 5: cutting between fixed cameras without the controls flipping mid-step.
 public class MiaController : MonoBehaviour
 {
     // The move input (WASD / arrows / left stick). Bind it in the Inspector, like in Robot Repair.
@@ -18,7 +19,8 @@ public class MiaController : MonoBehaviour
     // The grab button (for example E). Hold it next to a Grabbable object. Bind it in the Inspector.
     public InputAction GrabAction;
 
-    // The fixed camera that "up" is measured from. Drag the camera here in the Inspector.
+    // The fixed camera that "up" is measured from. Drag the starting camera here in the Inspector.
+    // After a camera cut this keeps pointing at the OLD camera until the move keys are released.
     public Transform cameraTransform;
 
     // How fast Mia walks, in metres per second.
@@ -78,6 +80,10 @@ public class MiaController : MonoBehaviour
     // True while Mia is holding on to the nearby object.
     bool isGrabbing;
 
+    // The camera that is drawing the picture right now. After a cut this is the NEW camera,
+    // while cameraTransform (used for movement) can still be the old one for a moment.
+    Transform viewCameraTransform;
+
     void Start()
     {
         // Actions do nothing until they are enabled.
@@ -88,12 +94,23 @@ public class MiaController : MonoBehaviour
 
         // Find the Rigidbody on this same GameObject and remember it.
         rb = GetComponent<Rigidbody>();
+
+        // At the start, the camera we steer by is also the camera showing the picture.
+        viewCameraTransform = cameraTransform;
     }
 
     void Update()
     {
         // Read the input every frame so we never miss a key press.
         move = MoveAction.ReadValue<Vector2>();
+
+        // NEW: delayed camera switch. Only when no move key is held do we start steering by
+        // the camera that is on screen. So after a cut, the key Mia was already holding keeps
+        // meaning the same direction, and she cannot turn around and walk back by accident.
+        if (move == Vector2.zero)
+        {
+            cameraTransform = viewCameraTransform;
+        }
 
         // NEW: IsPressed is true on every frame while the button is held down.
         // Mia is grabbing if the button is held, there is a grabbable object next to her,
@@ -144,7 +161,10 @@ public class MiaController : MonoBehaviour
     {
         // NEW: ground check. A raycast is an invisible line. We shoot one straight down from
         // Mia's centre. If it hits something within groundCheckDistance, she is on the ground.
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance);
+        // The 4th value means "check the normal set of layers". The 5th value tells the line to
+        // pass through trigger boxes (camera zones, grab zones), because those are not ground.
+        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
         // NEW: camera-relative vectors. cameraTransform.forward is an arrow pointing where the
         // camera looks. Our camera looks DOWN at the room, so this arrow points into the floor.
@@ -249,6 +269,21 @@ public class MiaController : MonoBehaviour
         // NEW: we set the Rigidbody's velocity instead of using MovePosition like the course did.
         // MovePosition would overwrite Mia's height every step and fight against gravity.
         rb.linearVelocity = velocity;
+    }
+
+    // CameraZone calls this when Mia walks into a zone. It is public so another script can
+    // call it, like ChangeHealth in the course.
+    public void ChangeCamera(Transform newCamera)
+    {
+        // NEW: SetActive(false) switches a whole GameObject off. A camera that is off draws nothing.
+        viewCameraTransform.gameObject.SetActive(false);
+
+        // Switch the new camera's GameObject on, so it draws the picture. This is the "cut".
+        newCamera.gameObject.SetActive(true);
+
+        // Remember which camera is on screen. Notice we do NOT change cameraTransform here:
+        // Update does that later, once the move keys are released.
+        viewCameraTransform = newCamera;
     }
 
     // Unity calls this when Mia enters a trigger collider (the 3D version of OnTriggerEnter2D).
