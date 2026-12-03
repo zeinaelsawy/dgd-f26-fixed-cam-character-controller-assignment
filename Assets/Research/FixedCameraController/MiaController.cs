@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Moves Mia (a capsule with a Rigidbody) relative to a fixed camera.
-// Stage 1: walking. Stage 2: jumping (short on tap, long on hold).
+// Stage 1: walking. Stage 2: jumping (short on tap, long on hold). Stage 3: dashing.
 public class MiaController : MonoBehaviour
 {
     // The move input (WASD / arrows / left stick). Bind it in the Inspector, like in Robot Repair.
@@ -10,6 +10,9 @@ public class MiaController : MonoBehaviour
 
     // The jump button (for example Space). Bind it in the Inspector.
     public InputAction JumpAction;
+
+    // The dash button (for example Left Shift). Bind it in the Inspector.
+    public InputAction DashAction;
 
     // The fixed camera that "up" is measured from. Drag the camera here in the Inspector.
     public Transform cameraTransform;
@@ -28,6 +31,15 @@ public class MiaController : MonoBehaviour
     // above its feet, so this must be a little more than 1.
     public float groundCheckDistance = 1.1f;
 
+    // How fast Mia moves during a dash, in metres per second.
+    public float dashSpeed = 12.0f;
+
+    // How long one dash lasts, in seconds. Dash distance is roughly dashSpeed x dashDuration.
+    public float dashDuration = 0.2f;
+
+    // How long Mia must wait after starting a dash before she can dash again, in seconds.
+    public float dashCooldown = 1.0f;
+
     // The 3D Rigidbody on Mia. (The course used Rigidbody2D; this is the 3D version.)
     Rigidbody rb;
 
@@ -41,11 +53,24 @@ public class MiaController : MonoBehaviour
     bool jumpRequested;
     bool jumpCutRequested;
 
+    // Another note for FixedUpdate: "please start a dash".
+    bool dashRequested;
+
+    // Counts down while Mia is dashing. Above 0 means "dashing right now".
+    float dashTimer;
+
+    // Counts down after a dash starts. Above 0 means "not allowed to dash yet".
+    float dashCooldownTimer;
+
+    // The direction of the current dash. It is locked in when the dash starts.
+    Vector3 dashDirection;
+
     void Start()
     {
         // Actions do nothing until they are enabled.
         MoveAction.Enable();
         JumpAction.Enable();
+        DashAction.Enable();
 
         // Find the Rigidbody on this same GameObject and remember it.
         rb = GetComponent<Rigidbody>();
@@ -69,6 +94,30 @@ public class MiaController : MonoBehaviour
         {
             // Leave a note for FixedUpdate to cut the jump short.
             jumpCutRequested = true;
+        }
+
+        // Count the dash timer down, the same way the course counted down invincibility.
+        if (dashTimer > 0)
+        {
+            dashTimer = dashTimer - Time.deltaTime;
+        }
+
+        // Count the cooldown timer down in the same way.
+        if (dashCooldownTimer > 0)
+        {
+            dashCooldownTimer = dashCooldownTimer - Time.deltaTime;
+        }
+
+        // Start a dash only if: the button was just pressed, the cooldown has finished,
+        // and a move key is held (a dash needs a direction to go in).
+        if (DashAction.WasPressedThisFrame() && dashCooldownTimer <= 0 && move != Vector2.zero)
+        {
+            // Leave a note for FixedUpdate to lock in the dash direction.
+            dashRequested = true;
+
+            // Start both timers.
+            dashTimer = dashDuration;
+            dashCooldownTimer = dashCooldown;
         }
     }
 
@@ -101,6 +150,23 @@ public class MiaController : MonoBehaviour
 
         // Direction times speed gives the velocity we want along the ground.
         Vector3 velocity = moveDirection * walkSpeed;
+
+        // If Update asked for a dash...
+        if (dashRequested)
+        {
+            // NEW: lock in the direction Mia is moving right now. ".normalized" gives a copy
+            // of the arrow that is exactly 1 long, so every dash has the same speed.
+            dashDirection = moveDirection.normalized;
+
+            // Tear up the note so the direction is only locked in once.
+            dashRequested = false;
+        }
+
+        // While the dash timer is running, ignore walking and move fast in the locked direction.
+        if (dashTimer > 0)
+        {
+            velocity = dashDirection * dashSpeed;
+        }
 
         // NEW: gravity. In 3D, physics pulls Mia down by changing her y velocity for us.
         // We copy the current y velocity back in so that we do not cancel her falling.
