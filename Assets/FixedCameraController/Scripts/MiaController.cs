@@ -4,203 +4,82 @@ using UnityEngine.InputSystem;
 
 public class MiaController : MonoBehaviour
 {
-
     //Input Variables
-    public InputAction MoveAction; //WASD or arrows
-    public InputAction JumpAction; //Space
-    public InputAction DashAction; //Left Shift
-    public InputAction GrabAction; //E
-    Vector2 move; //The latest input for moving 
-
+    public InputAction MoveAction, JumpAction, DashAction, GrabAction;
+    public Vector2 move { get; set; } //The latest input for moving
 
     //Camera Variables
     public Transform cameraTransform; //The camera Mia steers by
-    Transform viewCameraTransform; //The camera that is on screen right now
 
-
-    //Walk Variables
-    public float walkSpeed = 4.0f; //How fast Mia walks
-    Rigidbody rb; 
-
-
-    //Jump Variables
-    public float jumpSpeed = 5.0f; //Upward speed of jump
-    public float jumpCutMultiplier = 0.5f; //Upward speed multiplied for long jump
-    public float groundCheckDistance = 1.1f; //How far below Mia's centre we look for ground (in order to jump)
-    bool isGrounded; //On the ground
-    bool jumpRequested; //Update to FixedUpdate - start jump
-    bool jumpCutRequested; //Update to FixedUpdate - cut jump short
-
-
-    //Dash Variables
-    public float dashSpeed = 12.0f; //How fast Mia moves when dashing
-    public float dashDuration = 0.2f; //How long one dash lasts
-    public float dashCooldown = 1.0f; //Dash cool down
-    bool dashRequested; //Update to FixedUpdate - start dash
-    float dashTimer; //Count down for dashing
-    float dashCooldownTimer; //Count down after a dash 
-    Vector3 dashDirection; //The direction of dash
-
+    //Movement Variables
+    public float walkSpeed = 4.0f, jumpSpeed = 5.0f, jumpCutMultiplier = 0.5f, groundCheckDistance = 1.1f;
+    public float dashSpeed = 12.0f, dashDuration = 0.2f, dashCooldown = 1.0f;
+    public Rigidbody rb { get; set; }
+    public bool isGrounded { get; set; }
+    public float dashTimer { get; set; } //Count down for dashing
+    public float dashCooldownTimer { get; set; } //Count down after a dash
 
     //Grab Variables
-    Grabbable nearbyGrabbable; //The grabbable object next to Mia (NULL means no)
-    Rigidbody nearbyBody;
-    bool isGrabbing; //True while Mia is holding object
+    public Grabbable nearbyGrabbable { get; set; } //The grabbable object next to Mia (NULL means no)
+    public Rigidbody nearbyBody { get; set; }
 
+    //State Variables
+    public MiaState idle, walk, jump, fall, dash;
+    public MiaGrabState grab;
+    public string stateName; //Shows the current state in the Inspector
+    MiaState current;
 
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
-        MoveAction.Enable();
-        JumpAction.Enable();
-        DashAction.Enable();
-        GrabAction.Enable();
-
-        rb = GetComponent<Rigidbody>(); //Rigidbody component in unity
-        viewCameraTransform = cameraTransform; //The direction of the character and position of the camera are in sync
+        idle = new MiaIdleState(this); walk = new MiaWalkState(this); jump = new MiaJumpState(this);
+        fall = new MiaFallState(this); dash = new MiaDashState(this); grab = new MiaGrabState(this);
+        idle.Setup(); //Switches on the inputs and finds the Rigidbody and camera
+        ChangeState(idle);
     }
 
-    // Update is called once per frame
-    void Update()
+    void Update() { current.Tick(); Transitions(); }
+    void FixedUpdate() { current.FixedTick(); }
+
+    //Every rule for moving from one state to another lives here
+    void Transitions()
     {
-        move = MoveAction.ReadValue<Vector2>();
+        bool moving = move != Vector2.zero;
+        bool canGrab = GrabAction.IsPressed() && nearbyGrabbable != null && nearbyBody != null && isGrounded;
+        bool canDash = DashAction.WasPressedThisFrame() && dashCooldownTimer <= 0 && moving;
 
-        if (move == Vector2.zero) //When no move key is pressed
+        if (current == dash)
         {
-            cameraTransform = viewCameraTransform; //Measure the controls from the camera on screen
+            if (dashTimer <= 0) ChangeState(isGrounded ? idle : fall); //Dash finished
         }
-
-        isGrabbing = GrabAction.IsPressed() && nearbyGrabbable != null && isGrounded && dashTimer <= 0; //Grabbing condition
-
-        if (JumpAction.WasPressedThisFrame() && isGrounded && !isGrabbing) //Jumping condition
+        else if (current == grab)
         {
-            jumpRequested = true; //Sends to FixedUpdate for jump physics
+            if (!canGrab) ChangeState(idle); //Let go, lost the object or left the ground
         }
-
-        if (JumpAction.WasReleasedThisFrame()) //Letting go of jump button
+        else if (canDash) ChangeState(dash); //Works on the ground and in the air
+        else if (current == jump)
         {
-            jumpCutRequested = true; //Sends to FixedUpdate for jump physics
+            if (rb.linearVelocity.y <= 0) ChangeState(fall); //Reached the top
         }
-
-        if (dashTimer > 0) //Dash
+        else if (current == fall)
         {
-            dashTimer = dashTimer - Time.deltaTime; //Count down
+            if (isGrounded) ChangeState(idle); //Landed
         }
-
-        if (dashCooldownTimer > 0) //Cooldown running
-        {
-            dashCooldownTimer = dashCooldownTimer - Time.deltaTime; //Count down
-        }
-
-        if (DashAction.WasPressedThisFrame() && dashCooldownTimer <= 0 && move != Vector2.zero && !isGrabbing) //Dash conditions
-        {
-            dashRequested = true; //Sends to FixedUpdate for dash physics
-            dashTimer = dashDuration; //Starts timer
-            dashCooldownTimer = dashCooldown; //Starts cooldown timer
-        }
+        else if (!isGrounded) ChangeState(fall); //Walked off an edge
+        else if (JumpAction.WasPressedThisFrame()) ChangeState(jump);
+        else if (canGrab) ChangeState(grab);
+        else if (moving && current == idle) ChangeState(walk);
+        else if (!moving && current == walk) ChangeState(idle);
     }
 
-    // FixedUpdate is called once per physics step
-    void FixedUpdate()
+    void ChangeState(MiaState next)
     {
-        //Shoots an invisible line down from Mia's center to check if on the ground
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-
-        Vector3 cameraForward = cameraTransform.forward; 
-        cameraForward.y = 0;
-        cameraForward.Normalize();
-
-        /*
-         * The camera is looking down at the room. I take the direction it's facing, lay it flat 
-         * on the floor, and that becomes 'forward' for Mia. I do the same for 'right'. 
-         * So W or UP always walks her away from the camera and D or RIGHT always walks her to the 
-         * right of the screen, wherever the camera is.
-         */
-
-        Vector3 cameraRight = cameraTransform.right; 
-        cameraRight.y = 0; 
-        cameraRight.Normalize(); 
-
-        Vector3 moveDirection = cameraForward * move.y + cameraRight * move.x; //Walk direction that is relative to the camera
-        Vector3 velocity = moveDirection * walkSpeed; //Direction x speed = velocity
-
-        if (isGrabbing) //Holding an object
-        {
-            velocity = moveDirection * nearbyGrabbable.moveSpeed; //Mias speed is the same as the object speed
-            nearbyBody.isKinematic = false; //Unlocks object (static unless actively grabbing)
-
-            Vector3 objectVelocity = velocity; //Equal velocity for push and pull
-            objectVelocity.y = nearbyBody.linearVelocity.y; //Ensures gravity works on object
-            nearbyBody.linearVelocity = objectVelocity; //Moves object
-        }
-        else if (nearbyBody != null) //Next to an object but not holding it
-        {
-            nearbyBody.isKinematic = true; //Locks object so it cannot be shoved
-        }
-
-        if (dashRequested)
-        {
-            dashDirection = moveDirection.normalized; //Locks current direction
-            dashRequested = false; //Turns flag off
-        }
-
-        if (dashTimer > 0) 
-        {
-            velocity = dashDirection * dashSpeed; 
-        }
-
-        velocity.y = rb.linearVelocity.y; //Ensures Mia's gravity still works
-
-        if (jumpRequested)
-        {
-            velocity.y = jumpSpeed; //Launches Mia
-            jumpRequested = false; //Turns flag off (no double jump)
-            jumpCutRequested = false; //False until otherwise triggered
-        }
-
-        if (jumpCutRequested) //Jump button was released
-        {
-            if (velocity.y > 0)
-            {
-                velocity.y = velocity.y * jumpCutMultiplier; //SLows upward speed for shorter jump
-            }
-
-            jumpCutRequested = false; //Turns flag off
-        }
-
-        rb.linearVelocity = velocity; 
+        if (current != null) current.Exit();
+        current = next;
+        stateName = next.GetType().Name;
+        current.Enter();
     }
 
-    // CameraZone calls this when Mia walks into a zone
-    public void ChangeCamera(Transform newCamera)
-    {
-        viewCameraTransform.gameObject.SetActive(false); //Switches old camera off
-        newCamera.gameObject.SetActive(true); //Switches new camera on
-        viewCameraTransform = newCamera; //Remembers which camera is on screen
-    }
-
-    // Called when Mia enters a trigger collider
-    void OnTriggerEnter(Collider other)
-    {
-        Grabbable grabbable = other.GetComponent<Grabbable>(); //Checks if grabbable
-
-        if (grabbable != null) //The object is grabbable (NULL means no)
-        {
-            nearbyGrabbable = grabbable; //Remembers the object
-            nearbyBody = other.GetComponent<Rigidbody>(); 
-        }
-    }
-
-    // Triggering collider
-    void OnTriggerExit(Collider other)
-    {
-        Grabbable grabbable = other.GetComponent<Grabbable>(); //Checks if it was grabbable
-
-        if (grabbable != null && grabbable == nearbyGrabbable) //Far away from the object we were grabbing before
-        {
-            nearbyBody.isKinematic = true; //Locks the object 
-            nearbyGrabbable = null; //Forget object
-            nearbyBody = null; 
-        }
-    }
+    //Unity only sends these to a script on Mia, so they are passed straight on
+    void OnTriggerEnter(Collider other) { grab.TriggerEnter(other); }
+    void OnTriggerExit(Collider other) { grab.TriggerExit(other); }
 }

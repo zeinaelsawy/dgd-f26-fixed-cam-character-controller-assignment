@@ -1,17 +1,24 @@
+using System.Collections.Generic;
 using UnityEngine;
 
+//Marks an area of the map and the fixed camera that belongs to it
 public class CameraZone : MonoBehaviour
 {
+    public static readonly List<CameraZone> all = new List<CameraZone>(); //Every camera zone in the scene
+
     public Camera zoneCamera; //The fixed camera that should appear
+    public bool miaInside { get; set; } //True while Mia is in this zone
 
-    // Unity calls this when something with a collider enters this trigger box.
-    void OnTriggerEnter(Collider other)
+    Collider area; //The box that marks out the zone
+
+    void Awake() { area = GetComponent<Collider>(); }
+    void OnEnable() { all.Add(this); }
+    void OnDisable() { all.Remove(this); }
+
+    //True when the position is inside this zone's box
+    public bool Contains(Vector3 position)
     {
-        MiaController mia = other.GetComponent<MiaController>(); //Checks if Mia is who entered zone
-
-        if (mia != null)
-        {
-            mia.ChangeCamera(zoneCamera.transform); //Cuts to the camera zone that should be displayed
-        }
+        if (area == null) return false; //No box on this object, so it is not a real zone
+        return area.ClosestPoint(position) == position;
     }
 }
